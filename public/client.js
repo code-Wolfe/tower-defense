@@ -1,9 +1,7 @@
-// public/client.js
-// Runs in the browser. Opens a WebSocket to the server that served this page.
+// browser side - connects to the websocket server
 
-// Build the WebSocket URL from the page's own address, so this works on
-// localhost, a VM IP, or a cloud domain without changes.
-// https pages must use wss:// (WebSocket over TLS); http pages use ws://.
+// use whatever host the page came from so it works on localhost, the VMs,
+// or the cloud server. wss if the page is https
 const protocol = location.protocol === "https:" ? "wss:" : "ws:";
 const ws = new WebSocket(`${protocol}//${location.host}`);
 

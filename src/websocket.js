@@ -1,10 +1,9 @@
-// src/websocket.js
-// Sets up the WebSocket server and handles incoming connections/messages.
+// websocket setup, based on the v4 class example
 const WebSocket = require("ws");
 
 function setupWebSocket(server) {
-  // Attach to the existing HTTP server, so WebSockets share port 3000.
-  // The browser connects with an HTTP "Upgrade" request, which ws handles.
+  // attach to the http server so it's all on port 3000
+  // (browser sends an http upgrade request and ws handles it)
   const wss = new WebSocket.Server({ server });
 
   let nextId = 1;
@@ -16,7 +15,7 @@ function setupWebSocket(server) {
     send(ws, { type: "welcome", id: ws.id });
 
     ws.on("message", data => {
-      // Never trust client input: bad JSON should not crash the server.
+      // v4 crashed on bad json, so catch it here
       let msg;
       try {
         msg = JSON.parse(data);
@@ -28,12 +27,12 @@ function setupWebSocket(server) {
 
       switch (msg.type) {
         case "ping":
-          // Reply only to the sender.
+          // just reply to whoever sent it
           send(ws, { type: "pong", time: Date.now() });
           break;
 
         case "chat":
-          // Send to every connected client (server push).
+          // send to everyone
           broadcast(wss, {
             type: "chat",
             from: ws.id,
@@ -54,12 +53,12 @@ function setupWebSocket(server) {
   return wss;
 }
 
-// Send one message to one client.
+// send to one client
 function send(ws, msg) {
   if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
 }
 
-// Send one message to every connected client.
+// send to all connected clients
 function broadcast(wss, msg) {
   for (const client of wss.clients) send(client, msg);
 }

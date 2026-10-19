@@ -1,24 +1,42 @@
-// src/server.js
-// Entry point for the Tower Defense server.
+// main server file - run with npm start (or npm run dev)
 const path = require("path");
 const http = require("http");
 const express = require("express");
 const { setupWebSocket } = require("./websocket");
+const db = require("./db");
+const authRoutes = require("./routes/auth");
 
 const PORT = process.env.PORT || 3000;
 
 const app = express();
 
-// Serve everything in /public (index.html, client JS, CSS) to the browser.
+// serves the frontend files in public/
 app.use(express.static(path.join(__dirname, "..", "public")));
 
-// A simple endpoint to confirm the server is alive.
-app.get("/api/health", (req, res) => {
-  res.json({ ok: true, time: new Date().toISOString() });
+// lets us read json request bodies (req.body)
+app.use(express.json());
+
+app.use("/api", authRoutes);
+
+// quick check that the server + db are up
+app.get("/api/health", async (req, res) => {
+  try {
+    const result = await db.query("SELECT now() AS time");
+    res.json({ ok: true, db: true, time: result.rows[0].time });
+  } catch (err) {
+    res.status(500).json({ ok: false, db: false, error: err.message || err.code });
+  }
 });
 
-// We create the HTTP server ourselves (instead of app.listen) so the
-// WebSocket server can attach to this same server and port.
+// catches errors like bad json so we send json back instead of an html error page
+app.use((err, req, res, next) => {
+  const status = err.status || 500;
+  if (status === 500) console.error(err);
+  res.status(status).json({ error: status === 500 ? "server error" : err.message });
+});
+
+// making the http server manually instead of app.listen so the websocket
+// server can use the same port (same as the v4 example)
 const server = http.createServer(app);
 setupWebSocket(server);
 
