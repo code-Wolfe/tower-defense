@@ -2,6 +2,8 @@
 const express = require("express");
 const bcrypt = require("bcrypt");
 const db = require("../db");
+const { createSession, deleteSession, requireAuth } = require("../sessions");
+const { closeSocketsForToken } = require("../websocket");
 
 const router = express.Router();
 
@@ -70,12 +72,24 @@ router.post("/login", async (req, res) => {
       return res.status(401).json({ error: "wrong username or password" });
     }
 
-    // TODO step 5: save the user in a session here
-    res.json({ user: { id: user.id, username: user.username } });
+    const token = await createSession(user.id);
+    res.json({ token, user: { id: user.id, username: user.username } });
   } catch (err) {
     console.error("login failed:", err);
     res.status(500).json({ error: "server error" });
   }
+});
+
+// who am i? used by the page on load to check if the saved token still works
+router.get("/me", requireAuth, (req, res) => {
+  res.json({ user: req.user });
+});
+
+router.post("/logout", requireAuth, async (req, res) => {
+  await deleteSession(req.token);
+  // also close any websocket using that token
+  closeSocketsForToken(req.token);
+  res.json({ ok: true });
 });
 
 module.exports = router;

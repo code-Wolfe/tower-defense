@@ -8,15 +8,23 @@
 <body>
   <h1>Tower Defense</h1>
 
-  <form id="auth-form">
+  <!-- shown when logged out -->
+  <form id="auth-form" hidden>
     <input id="username" placeholder="Username" autocomplete="username">
     <input id="password" type="password" placeholder="Password" autocomplete="current-password">
     <button id="login-btn">Log in</button>
     <button id="register-btn" type="button">Register</button>
   </form>
+
+  <!-- shown when logged in -->
+  <div id="user-box" hidden>
+    Logged in as <strong id="current-user"></strong>
+    <button id="logout-btn">Log out</button>
+  </div>
+
   <p id="auth-msg"></p>
 
-  <p>Status: <span id="status">connecting...</span></p>
+  <p>Status: <span id="status">not logged in</span></p>
 
   <button id="ping">Send ping</button>
   <form id="chat-form">
@@ -27,7 +35,7 @@
   <h2>Messages</h2>
   <ul id="log"></ul>
 
-  <script src="auth.js"></script>
   <script src="client.js"></script>
+  <script src="auth.js"></script>
 </body>
 </html>
