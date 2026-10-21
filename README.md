@@ -1,4 +1,26 @@
-# Term Project 667/867 Internet Applications
+# Tower Defense (CSC 667 Term Project)
+
+Max Cole
+
+## Running it
+
+Needs Node 22.9+ and PostgreSQL.
+
+```bash
+createdb tower_defense
+npm install
+cp .env.example .env
+npm run db:init
+npm run dev
+```
+
+Then open http://localhost:3000.
+
+---
+
+# Assignment Info
+
+## Term Project 667/867 Internet Applications
 
 For this project you will develop a distributed internet application. It can be a game, community portal, chat integration/interface, or other types of 
 
