@@ -2,7 +2,8 @@
 const WebSocket = require("ws");
 const { getUserFromToken } = require("./sessions");
 const { createLobbyManager, LobbyError } = require("./lobbies");
-const { MONSTERS } = require("./game/monsters");
+const { createGameRunner } = require("./gameRunner");
+const { GameError } = require("./game/lane");
 
 // how long a new socket has to send its auth message
 const AUTH_TIMEOUT_MS = 5000;
@@ -12,8 +13,6 @@ const CLOSE_UNAUTHORIZED = 4001;
 const CLOSE_LOGGED_OUT = 4002;
 const CLOSE_REPLACED = 4003;
 
-const MONSTER_KINDS = Object.keys(MONSTERS);
-
 let wss = null;
 let nextId = 1;
 
@@ -22,6 +21,9 @@ const sockets = new Map();
 
 // all the lobbies (the server owns this state, clients just get copies)
 const lobbies = createLobbyManager();
+
+// runs the games that have started (see gameRunner.js)
+const games = createGameRunner({ lobbies, sendToUser, onLobbyChanged: lobbyChanged });
 
 function setupWebSocket(server) {
   // attach to the http server so it's all on port 3000
@@ -58,8 +60,10 @@ function setupWebSocket(server) {
       try {
         handleMessage(ws, msg);
       } catch (err) {
-        // LobbyError = they broke a rule, just tell them. anything else is our bug
-        if (err instanceof LobbyError) return send(ws, { type: "error", error: err.message });
+        // LobbyError/GameError = they broke a rule, just tell them. anything else is our bug
+        if (err instanceof LobbyError || err instanceof GameError) {
+          return send(ws, { type: "error", error: err.message });
+        }
         console.error("message handler crashed:", err);
         send(ws, { type: "error", error: "server error" });
       }
@@ -113,8 +117,12 @@ async function handleAuth(ws, token) {
 
   // tell them where they are: back in their lobby, or the lobby browser
   const lobby = lobbies.lobbyOf(user.id);
-  if (lobby) sendLobbyState(lobby, user.id);
-  else send(ws, { type: "lobbies", lobbies: lobbies.listLobbies() });
+  if (lobby) {
+    sendLobbyState(lobby, user.id);
+    games.rejoin(user.id); // if a game is going, send them back into it
+  } else {
+    send(ws, { type: "lobbies", lobbies: lobbies.listLobbies() });
+  }
 }
 
 // messages from logged in users
@@ -141,6 +149,7 @@ function handleMessage(ws, msg) {
 
     case "lobby_spectate":
       lobbyChanged(lobbies.spectate(user, msg.lobbyId));
+      games.rejoin(user.id); // game already going? start showing it
       break;
 
     case "lobby_leave":
@@ -151,12 +160,25 @@ function handleMessage(ws, msg) {
       lobbyChanged(lobbies.setReady(user.id, msg.ready));
       break;
 
-    case "lobby_start":
-      lobbyChanged(lobbies.startGame(user.id));
+    case "lobby_start": {
+      const lobby = lobbies.startGame(user.id);
+      games.startGame(lobby);
+      lobbyChanged(lobby);
+      break;
+    }
+
+    // --- in game ---
+
+    case "build_tower":
+      games.build(user, msg.tower, msg.x, msg.y);
       break;
 
     case "send_monster":
-      sendMonster(user, msg.kind);
+      games.send(user, msg.kind);
+      break;
+
+    case "watch_lane":
+      games.watch(user, msg.userId);
       break;
 
     default:
@@ -170,25 +192,6 @@ function chat(user, text) {
   const to = lobby ? lobbies.membersOf(lobby) : usersNotInLobby();
   const msg = { type: "chat", from: user.username, text: String(text).slice(0, 200) };
   for (const userId of to) sendToUser(userId, msg);
-}
-
-function sendMonster(user, kind) {
-  if (!MONSTER_KINDS.includes(kind)) {
-    throw new LobbyError(`unknown monster, pick one of: ${MONSTER_KINDS.join(", ")}`);
-  }
-
-  // lobbies.js decides who it goes to (the next alive player in the ring)
-  const { lobby, from, to } = lobbies.monsterTarget(user.id);
-  console.log(`MONSTER ${from.username} (seat ${from.seat}) -> ${to.username} (seat ${to.seat}): ${kind}`);
-
-  // only the target gets it
-  sendToUser(to.userId, { type: "incoming", from: from.username, fromSeat: from.seat, kind });
-  // sender gets a receipt
-  sendToUser(from.userId, { type: "sent", to: to.username, toSeat: to.seat, kind });
-  // spectators see everything
-  for (const s of lobby.spectators) {
-    sendToUser(s.userId, { type: "monster_sent", from: from.username, to: to.username, kind });
-  }
 }
 
 function leaveLobby(userId) {

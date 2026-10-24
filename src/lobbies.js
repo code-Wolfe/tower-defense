@@ -154,7 +154,23 @@ function createLobbyManager() {
     return lobby;
   }
 
-  // for later when the game knocks someone out
+  // game finished: back to waiting so they can play again with the same people.
+  // anyone who left mid-game is dropped now, everyone else is back in and unready
+  function endGame(lobbyId) {
+    const lobby = lobbies.get(Number(lobbyId));
+    if (!lobby) return null; // everyone left and it got deleted
+
+    lobby.status = "waiting";
+    lobby.players = lobby.players.filter(p => !p.left);
+    renumberSeats(lobby);
+    for (const p of lobby.players) {
+      p.alive = true;
+      p.ready = false;
+    }
+    return lobby;
+  }
+
+  // for when the game knocks someone out
   function eliminate(lobby, userId) {
     const player = findPlayer(lobby, userId);
     if (player) player.alive = false;
@@ -168,19 +184,6 @@ function createLobbyManager() {
 
   function prevPlayer(lobby, userId) {
     return nextAlive(lobby.players, userId, -1);
-  }
-
-  // who does this player's monster go to? the client never picks, we do
-  function monsterTarget(userId) {
-    const lobby = lobbyOf(userId);
-    const player = lobby && findPlayer(lobby, userId);
-    if (!player) throw new LobbyError("you're not a player in a lobby");
-    if (lobby.status !== "playing") throw new LobbyError("game hasn't started");
-    if (!player.alive) throw new LobbyError("you're out");
-
-    const target = nextPlayer(lobby, userId);
-    if (!target) throw new LobbyError("nobody left to send to");
-    return { lobby, from: player, to: target };
   }
 
   // short version of every lobby, for the lobby browser
@@ -204,8 +207,8 @@ function createLobbyManager() {
   }
 
   return {
-    createLobby, joinLobby, spectate, leaveLobby, setReady, startGame, eliminate,
-    nextPlayer, prevPlayer, monsterTarget, lobbyOf, getLobby, listLobbies, membersOf
+    createLobby, joinLobby, spectate, leaveLobby, setReady, startGame, endGame, eliminate,
+    nextPlayer, prevPlayer, lobbyOf, getLobby, listLobbies, membersOf
   };
 }
 

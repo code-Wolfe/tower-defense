@@ -188,26 +188,34 @@ test("lobby list shows player counts", () => {
   assert.strictEqual(entry.status, "waiting");
 });
 
-// --- sending monsters ---
+// --- after a game ---
 
-test("monster goes to the next player", () => {
-  const { m } = startedLobby(3);
-  assert.strictEqual(m.monsterTarget(3).to.userId, 1);
-});
-
-test("can't send before the game starts", () => {
-  const { m } = lobbyWith(2);
-  assert.throws(() => m.monsterTarget(1), /hasn't started/);
-});
-
-test("eliminated players can't send", () => {
+test("ending a game puts the lobby back to waiting, everyone unready + alive", () => {
   const { m, lobby } = startedLobby(3);
   m.eliminate(lobby, 2);
-  assert.throws(() => m.monsterTarget(2), /you're out/);
+  m.endGame(lobby.id);
+  assert.strictEqual(lobby.status, "waiting");
+  assert.ok(lobby.players.every(p => p.alive && !p.ready));
 });
 
-test("spectators can't send", () => {
+test("ending a game drops people who left mid-game and renumbers", () => {
+  const { m, lobby } = startedLobby(4);
+  m.leaveLobby(2);
+  m.endGame(lobby.id);
+  assert.deepStrictEqual(seats(lobby), ["1:user1", "2:user3", "3:user4"]);
+});
+
+test("can start another game after one ends", () => {
   const { m, lobby } = startedLobby(2);
-  m.spectate(user(9), lobby.id);
-  assert.throws(() => m.monsterTarget(9), /not a player/);
+  m.endGame(lobby.id);
+  m.setReady(2, true);
+  m.startGame(1);
+  assert.strictEqual(lobby.status, "playing");
+});
+
+test("ending a game for a deleted lobby does nothing", () => {
+  const { m, lobby } = startedLobby(2);
+  m.leaveLobby(1);
+  m.leaveLobby(2);
+  assert.strictEqual(m.endGame(lobby.id), null);
 });

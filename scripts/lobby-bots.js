@@ -1,69 +1,13 @@
-// fake players that test the lobby + ring over real websockets
+// fake players that test the lobby system over real websockets
+// (the game itself is tested by scripts/game-bots.js)
 // start the server first, then: node scripts/lobby-bots.js [http://localhost:3000]
 // it registers new random users each run, so it's fine to run on the dev db
-const WebSocket = require("ws");
+const { createBots } = require("./bot-helpers");
 
 const BASE = process.argv[2] || "http://localhost:3000";
-const WS_URL = BASE.replace(/^http/, "ws");
+const { check, account, connect, waitFor, gets, wait, finish } = createBots(BASE);
 const tag = Math.random().toString(36).slice(2, 6);
 
-let passed = 0;
-let failed = 0;
-
-function check(label, ok, detail = "") {
-  if (ok) passed++;
-  else failed++;
-  console.log(`${ok ? "PASS" : "FAIL"}  ${label}${!ok && detail ? `  (${detail})` : ""}`);
-}
-
-async function api(path, body, token) {
-  const headers = { "Content-Type": "application/json" };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(`${BASE}/api/${path}`, { method: "POST", headers, body: JSON.stringify(body) });
-  return res.json();
-}
-
-// registers + logs in, returns the token
-async function account(name) {
-  const username = `${name}_${tag}`;
-  await api("register", { username, password: "password123" });
-  const { token } = await api("login", { username, password: "password123" });
-  return { username, token };
-}
-
-// opens an authed socket and saves every message it gets
-function connect({ username, token }) {
-  return new Promise((resolve, reject) => {
-    const ws = new WebSocket(WS_URL);
-    const bot = { username, ws, inbox: [], closed: null };
-
-    ws.on("message", data => bot.inbox.push(JSON.parse(data)));
-    ws.on("close", code => { bot.closed = code; });
-    ws.on("error", reject);
-    ws.on("open", () => ws.send(JSON.stringify({ type: "auth", token })));
-
-    bot.send = msg => ws.send(JSON.stringify(msg));
-    waitFor(bot, m => m.type === "auth_ok").then(() => resolve(bot), reject);
-  });
-}
-
-// waits until the bot has a message matching test(). messages can show up
-// before we start waiting (while we're waiting on a different bot), so this
-// checks everything in the inbox and removes the match so it isn't counted twice
-function waitFor(bot, test, ms = 1500) {
-  return new Promise((resolve, reject) => {
-    const timer = setInterval(() => {
-      const i = bot.inbox.findIndex(test);
-      if (i !== -1) { clearInterval(timer); resolve(bot.inbox.splice(i, 1)[0]); }
-    }, 10);
-    setTimeout(() => { clearInterval(timer); reject(new Error("timed out")); }, ms);
-  });
-}
-
-// true if a matching message shows up (instead of throwing)
-const gets = (bot, test, ms) => waitFor(bot, test, ms).then(() => true, () => false);
-
-const wait = ms => new Promise(r => setTimeout(r, ms));
 const lobbyState = m => m.type === "lobby_state" && m.lobby;
 
 async function main() {
@@ -124,26 +68,15 @@ async function main() {
   check("eve can't join after start", /already started/.test(lateJoin.error), lateJoin.error);
 
   // --- the ring ---
-  alice.send({ type: "send_monster", kind: "goblin" });
-  check("alice -> goblin arrives at bob (next seat)",
-    await gets(bob, m => m.type === "incoming" && m.from === a.username && m.kind === "goblin"));
-  check("carol does NOT get alice's goblin",
-    !(await gets(carol, m => m.type === "incoming", 300)));
-  check("alice gets a receipt saying it went to bob",
-    await gets(alice, m => m.type === "sent" && m.to === b.username, 300));
-  check("dave (spectator) sees it",
-    await gets(dave, m => m.type === "monster_sent" && m.from === a.username && m.to === b.username, 300));
-
-  carol.send({ type: "send_monster", kind: "orc" });
-  check("carol (last seat) -> orc wraps around to alice",
-    await gets(alice, m => m.type === "incoming" && m.from === c.username));
+  check("dave sees the game start too (spectators get the map)",
+    await gets(dave, m => m.type === "game_started" && Array.isArray(m.map)));
 
   // --- bad input ---
   alice.send({ type: "send_monster", kind: "dragon" });
   check("unknown monster kind is rejected", await gets(alice, m => m.type === "error" && /unknown monster/.test(m.error)));
 
   eve.send({ type: "send_monster", kind: "goblin" });
-  check("eve (not in a lobby) can't send", await gets(eve, m => m.type === "error" && /not a player/.test(m.error)));
+  check("eve (not in a lobby) can't send", await gets(eve, m => m.type === "error" && /not in a game/.test(m.error)));
 
   eve.send({ type: "lobby_join", lobbyId: 99999 });
   check("joining a lobby that doesn't exist is rejected", await gets(eve, m => m.type === "error" && /not found/.test(m.error)));
@@ -155,10 +88,6 @@ async function main() {
     afterBob.lobby.players.map(p => p.seat).join() === "1,2,3");
   check("alice now sends to carol", afterBob.you.sendsTo.username === c.username);
 
-  alice.send({ type: "send_monster", kind: "troll" });
-  check("alice -> troll skips bob and arrives at carol",
-    await gets(carol, m => m.type === "incoming" && m.from === a.username && m.kind === "troll"));
-
   // --- same account twice ---
   const alice2 = await connect(a);
   await wait(200);
@@ -166,9 +95,8 @@ async function main() {
   check("new socket is put straight back in her lobby",
     alice2.inbox.some(m => lobbyState(m) && m.lobby.id === lobbyId));
 
-  alice2.send({ type: "send_monster", kind: "goblin" });
-  check("and can keep playing from the new socket",
-    await gets(carol, m => m.type === "incoming" && m.from === a.username && m.kind === "goblin"));
+  check("and gets put back into the running game",
+    await gets(alice2, m => m.type === "game_started"));
 
   // --- leaving + cleanup ---
   carol.send({ type: "lobby_leave" });
@@ -182,9 +110,7 @@ async function main() {
   eve.send({ type: "ping" });
   check("server still running after all that", await gets(eve, m => m.type === "pong"));
 
-  console.log(`\n${passed} passed, ${failed} failed`);
-  for (const bot of [alice2, carol, dave, eve]) bot.ws.close();
-  process.exit(failed ? 1 : 0);
+  finish([alice2, carol, dave, eve]);
 }
 
 main().catch(err => {

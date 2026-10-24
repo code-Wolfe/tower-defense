@@ -1,4 +1,4 @@
-// lobby browser + lobby room + placeholder game screen
+// lobby browser + lobby room + the game screen (text version for now)
 // the page only redraws when the server pushes a new state, buttons just send messages
 
 const browserEl = document.getElementById("lobby-browser");
@@ -8,6 +8,10 @@ const gameLog = document.getElementById("game-log");
 
 let currentLobby = null; // what the server last told us
 let me = null;           // our part of lobby_state (userId, sendsTo, receivesFrom)
+let game = null;         // { map, summary, lane, towers } while a game is going
+let lastResult = "";     // "alice won after 6 rounds", shown after the game ends
+
+const LETTERS = { goblin: "g", orc: "o", troll: "T", arrow: "A", cannon: "C" };
 
 // makes an element with text, so we never put user text in as html
 function el(tag, text) {
@@ -24,7 +28,13 @@ function button(text, onClick) {
 
 function gameLogLine(text) {
   gameLog.prepend(el("li", text));
+  while (gameLog.children.length > 30) gameLog.lastChild.remove();
 }
+
+const nameOf = userId => {
+  const p = game && game.summary.players.find(p => p.userId === userId);
+  return p ? (p.userId === me.userId ? "you" : p.username) : "?";
+};
 
 // client.js calls this for every lobby-related message
 function handleLobbyMessage(msg) {
@@ -38,16 +48,44 @@ function handleLobbyMessage(msg) {
       me = msg.you || null;
       renderRoom();
       break;
-    case "incoming":
-      gameLogLine(`incoming ${msg.kind} from ${msg.from} (seat ${msg.fromSeat})`);
+    case "game_started":
+      game = { map: msg.map, summary: msg, lane: null, towers: {} };
+      lastResult = "";
+      gameLog.replaceChildren();
+      gameLogLine(`game started, first wave in ${msg.roundSeconds}s. build some towers!`);
+      renderRoom();
       break;
-    case "sent":
-      gameLogLine(`you sent a ${msg.kind} to ${msg.to} (seat ${msg.toSeat})`);
+    case "game_state":
+      if (!game) return;
+      if (msg.towers) game.towers[msg.userId] = msg.towers; // only sent when they change
+      game.lane = msg;
+      renderGame();
       break;
-    case "monster_sent":
-      gameLogLine(`${msg.from} sent a ${msg.kind} to ${msg.to}`);
+    case "game_summary":
+      if (!game) return;
+      game.summary = msg;
+      renderGame();
+      break;
+    case "game_events":
+      if (game) for (const e of msg.events) logEvent(e);
+      break;
+    case "game_over":
+      lastResult = msg.winner
+        ? `last game: ${msg.winner.username} won after ${msg.rounds} rounds`
+        : `last game: nobody won (${msg.rounds} rounds)`;
+      gameLogLine(lastResult);
+      game = null;
+      renderRoom();
       break;
   }
+}
+
+// turn game events into readable lines (shots/kills are too spammy to list)
+function logEvent(e) {
+  if (e.type === "round") gameLogLine(`round ${e.round} started`);
+  if (e.type === "delivered") gameLogLine(`${nameOf(e.from)} sent ${e.monsters.join(", ")} to ${nameOf(e.to)}`);
+  if (e.type === "eliminated") gameLogLine(`${nameOf(e.userId)} ${e.userId === me.userId ? "are" : "is"} out!`);
+  if (e.type === "leak") gameLogLine(`a ${e.kind} got through ${nameOf(e.userId)}`);
 }
 
 function renderLobbyList(lobbies) {
@@ -92,7 +130,8 @@ function renderRoom() {
   document.getElementById("room-name").textContent = lobby.name;
   document.getElementById("room-status").textContent =
     `${playing ? "game in progress" : "waiting for players"}` +
-    (myPlayer ? `, you are seat ${myPlayer.seat}` : ", you are spectating");
+    (myPlayer ? `, you are seat ${myPlayer.seat}` : ", you are spectating") +
+    (!playing && lastResult ? ` (${lastResult})` : "");
 
   // seats
   const seatList = document.getElementById("seat-list");
@@ -120,19 +159,62 @@ function renderRoom() {
   // game panel
   gamePanel.hidden = !playing;
   const ringInfo = document.getElementById("ring-info");
-  const monsterButtons = document.getElementById("monster-buttons");
+  const playingNow = myPlayer && myPlayer.alive;
+  document.getElementById("monster-buttons").hidden = !playingNow;
+  document.getElementById("build-form").hidden = !playingNow;
+
   if (!myPlayer) {
-    ringInfo.textContent = "you're spectating, every monster sent shows up below";
-    monsterButtons.hidden = true;
+    ringInfo.textContent = "you're spectating, pick a lane to watch under Players";
   } else if (!myPlayer.alive) {
-    ringInfo.textContent = "you're out";
-    monsterButtons.hidden = true;
+    ringInfo.textContent = "you're out, but you can keep watching (pick a lane under Players)";
   } else {
     const to = me.sendsTo, from = me.receivesFrom;
     ringInfo.textContent =
       `you send to: ${to ? `${to.username} (seat ${to.seat})` : "nobody"}  |  ` +
       `you get from: ${from ? `${from.username} (seat ${from.seat})` : "nobody"}`;
-    monsterButtons.hidden = false;
+  }
+  renderGame();
+}
+
+function renderGame() {
+  if (!game || !currentLobby || currentLobby.status !== "playing") return;
+  const { lane, summary } = game;
+
+  // stats line
+  const stats = document.getElementById("game-stats");
+  if (lane) {
+    const whose = lane.userId === me.userId ? "your lane" : `watching ${nameOf(lane.userId)}'s lane`;
+    stats.textContent =
+      `round ${lane.round}, next in ${Math.ceil(lane.clock)}s  |  ${whose}: ` +
+      `gold ${lane.gold} (+${lane.income}/round)  lives ${lane.lives}  ` +
+      `monsters ${lane.monsters.length} (+${lane.queued} waiting)` +
+      (lane.outgoing ? `  |  sending ${lane.outgoing} next round` : "");
+  }
+
+  // the lane as text, like the terminal watcher. path is spaces
+  if (lane) {
+    const grid = game.map.map(row => [...row].map(ch => (ch === "+" ? " " : ch)));
+    for (const t of game.towers[lane.userId] || []) grid[t.y][t.x] = LETTERS[t.type];
+    for (const m of lane.monsters) {
+      const row = grid[Math.round(m.y)];
+      if (row) row[Math.round(m.x)] = LETTERS[m.kind];
+    }
+    // column numbers on top + row numbers on the side so you know what x/y to type
+    const header = "   " + game.map[0].split("").map((_, x) => x % 10).join(" ");
+    const lines = grid.map((row, y) => String(y).padStart(2) + " " + row.join(" "));
+    document.getElementById("lane-view").textContent = [header, ...lines].join("\n");
+  }
+
+  // scoreboard, with watch buttons if you're not playing
+  const board = document.getElementById("scoreboard");
+  board.replaceChildren();
+  const iPlay = summary.players.some(p => p.userId === me.userId && p.alive);
+  for (const p of summary.players) {
+    const status = p.alive ? `${p.lives} lives, +${p.income}/round` : p.left ? "left" : "OUT";
+    const li = el("li", `${p.seat}. ${p.username}${p.userId === me.userId ? " (you)" : ""} - ${status}` +
+      (p.alive && p.sendsTo ? ` -> sends to ${nameOf(p.sendsTo)}` : "") + " ");
+    if (!iPlay && p.alive) li.append(button("Watch", () => send({ type: "watch_lane", userId: p.userId })));
+    board.append(li);
   }
 }
 
@@ -143,6 +225,7 @@ function resetLobbyUI() {
   browserEl.hidden = true;
   roomEl.hidden = true;
   gameLog.replaceChildren();
+  game = null;
 }
 
 document.getElementById("create-form").addEventListener("submit", event => {
@@ -168,3 +251,13 @@ document.getElementById("leave-btn").addEventListener("click", () => {
 for (const b of document.querySelectorAll("#monster-buttons button")) {
   b.addEventListener("click", () => send({ type: "send_monster", kind: b.dataset.kind }));
 }
+
+document.getElementById("build-form").addEventListener("submit", event => {
+  event.preventDefault();
+  send({
+    type: "build_tower",
+    tower: document.getElementById("build-type").value,
+    x: Number(document.getElementById("build-x").value),
+    y: Number(document.getElementById("build-y").value),
+  });
+});

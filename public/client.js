@@ -76,9 +76,11 @@ function connect() {
         break;
       case "lobbies":
       case "lobby_state":
-      case "incoming":
-      case "sent":
-      case "monster_sent":
+      case "game_started":
+      case "game_state":
+      case "game_summary":
+      case "game_events":
+      case "game_over":
         handleLobbyMessage(msg); // in lobby.js
         break;
       case "chat":
