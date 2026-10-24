@@ -7,7 +7,7 @@ const { TOWERS } = require("./towers");
 // thrown when a player tries something that isn't allowed (like building on the path)
 class GameError extends Error {}
 
-function createLane(map, movement, { gold = 150, lives = 20 } = {}) {
+function createLane(map, movement, { gold = 150, lives = 20, spawnGap = 0.5 } = {}) {
   return {
     map,
     movement,
@@ -15,6 +15,10 @@ function createLane(map, movement, { gold = 150, lives = 20 } = {}) {
     lives,
     towers: [],   // { id, type, x, y, cooldown }
     monsters: [], // { id, kind, hp, maxHp, speed, bounty, progress }
+    queue: [],    // monsters waiting to come out of the spawn, one every spawnGap seconds
+    spawnGap,
+    spawnCooldown: 0,
+    spawnIdle: true,
     nextId: 1,
   };
 }
@@ -28,7 +32,7 @@ function placeTower(lane, type, x, y) {
   if (lane.gold < stats.cost) throw new GameError(`not enough gold (need ${stats.cost})`);
 
   lane.gold -= stats.cost;
-  const tower = { id: lane.nextId++, type, x, y, cooldown: 0 };
+  const tower = { id: lane.nextId++, type, x, y, cooldown: 0, idle: true };
   lane.towers.push(tower);
   return tower;
 }
@@ -42,20 +46,43 @@ function spawnMonster(lane, kind) {
   return monster;
 }
 
+// add monsters to the spawn line (a wave, or stuff someone sent you)
+function queueMonsters(lane, kinds) {
+  for (const kind of kinds) {
+    if (!MONSTERS[kind]) throw new GameError(`unknown monster: ${kind}`);
+    lane.queue.push(kind);
+  }
+}
+
 // runs one tick. returns what happened so the clients can show it
 function stepLane(lane, dt) {
   const events = [];
   const { movement } = lane;
 
-  // 1. move everyone. anyone who reaches the exit costs a life
+  // 1. let the next monster out of the spawn if it's time
+  lane.spawnCooldown -= dt;
+  if (lane.spawnCooldown <= 1e-9) {
+    if (lane.queue.length) {
+      spawnMonster(lane, lane.queue.shift());
+      // keep the leftover bit of time (unless it was sitting idle) so the gap is
+      // the same no matter how long a tick is
+      lane.spawnCooldown = (lane.spawnIdle ? 0 : lane.spawnCooldown) + lane.spawnGap;
+      lane.spawnIdle = false;
+    } else {
+      lane.spawnCooldown = 0;
+      lane.spawnIdle = true;
+    }
+  }
+
+  // 2. move everyone. anyone who reaches the exit costs lives (tougher ones cost more)
   lane.monsters = lane.monsters.filter(m => {
     if (!movement.advance(m, dt)) return true;
-    lane.lives = Math.max(0, lane.lives - 1);
+    lane.lives = Math.max(0, lane.lives - (m.lives || 1));
     events.push({ type: "leak", monster: m.id, kind: m.kind });
     return false;
   });
 
-  // 2. towers shoot
+  // 3. towers shoot
   for (const tower of lane.towers) {
     tower.cooldown -= dt;
     // tiny number instead of 0 because 0.5 - 0.1 - 0.1 ... isn't exactly 0 in js
@@ -64,12 +91,16 @@ function stepLane(lane, dt) {
     const target = pickTarget(lane, tower);
     if (!target) {
       tower.cooldown = 0; // ready to fire as soon as something walks in
+      tower.idle = true;
       continue;
     }
 
     const stats = TOWERS[tower.type];
     target.hp -= stats.damage;
-    tower.cooldown = Math.max(tower.cooldown, 0) + 1 / stats.fireRate;
+    // keep the leftover bit of time (unless it was sitting idle) so the fire rate
+    // is the same no matter how long a tick is
+    tower.cooldown = (tower.idle ? 0 : tower.cooldown) + 1 / stats.fireRate;
+    tower.idle = false;
     events.push({ type: "shot", tower: tower.id, monster: target.id });
 
     // it died, pay out once and take it off the lane right away so other
@@ -98,4 +129,4 @@ function pickTarget(lane, tower) {
   return best;
 }
 
-module.exports = { createLane, placeTower, spawnMonster, stepLane, GameError };
+module.exports = { createLane, placeTower, spawnMonster, queueMonsters, stepLane, GameError };

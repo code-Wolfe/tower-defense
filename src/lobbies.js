@@ -1,6 +1,8 @@
 // lobby + ring logic. no websocket stuff in here so it can be unit tested
 // everything lives in memory, lobbies go away when the server restarts
 
+const { nextAlive } = require("./game/ring");
+
 const MAX_PLAYERS = 16;
 const MIN_PLAYERS = 2;
 
@@ -158,30 +160,14 @@ function createLobbyManager() {
     if (player) player.alive = false;
   }
 
-  // --- the ring ---
-  // players are always in seat order, so "after me" = the next alive player in
-  // the list, wrapping around to the start. returns null if nobody else is alive
+  // --- the ring --- (the actual stepping is in game/ring.js)
 
   function nextPlayer(lobby, userId) {
-    return stepAround(lobby, userId, +1);
+    return nextAlive(lobby.players, userId, +1);
   }
 
   function prevPlayer(lobby, userId) {
-    return stepAround(lobby, userId, -1);
-  }
-
-  function stepAround(lobby, userId, direction) {
-    const players = lobby.players;
-    const start = players.findIndex(p => p.userId === userId);
-    if (start === -1) return null;
-
-    const n = players.length;
-    for (let step = 1; step < n; step++) {
-      // wraps around both ways, the + n stops it going negative going backwards
-      const i = (((start + step * direction) % n) + n) % n;
-      if (players[i].alive) return players[i];
-    }
-    return null;
+    return nextAlive(lobby.players, userId, -1);
   }
 
   // who does this player's monster go to? the client never picks, we do

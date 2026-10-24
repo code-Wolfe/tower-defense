@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert");
 const { parseMap } = require("../src/game/map");
 const { createMovement } = require("../src/game/movement");
-const { createLane, placeTower, spawnMonster, stepLane, GameError } = require("../src/game/lane");
+const { createLane, placeTower, spawnMonster, queueMonsters, stepLane, GameError } = require("../src/game/lane");
 const { TOWERS } = require("../src/game/towers");
 const { MONSTERS } = require("../src/game/monsters");
 
@@ -165,3 +165,65 @@ test("full run: towers kill a goblin walking past", () => {
   assert.strictEqual(lane.monsters.length, 0);
   assert.strictEqual(lane.lives, 20); // died before getting out
 });
+
+// --- spawn queue + lives ---
+
+test("queued monsters come out one at a time", () => {
+  const lane = newLane({ spawnGap: 0.5 });
+  queueMonsters(lane, ["goblin", "goblin", "goblin"]);
+  stepLane(lane, 0.1);
+  assert.strictEqual(lane.monsters.length, 1); // first one on the first tick
+  run(lane, 0.4);
+  assert.strictEqual(lane.monsters.length, 1); // not yet, only 0.4s later
+  run(lane, 0.1);
+  assert.strictEqual(lane.monsters.length, 2); // second one 0.5s after the first
+  run(lane, 0.5);
+  assert.strictEqual(lane.monsters.length, 3);
+  assert.strictEqual(lane.queue.length, 0);
+});
+
+test("queueing an unknown monster is rejected", () => {
+  assert.throws(() => queueMonsters(newLane(), ["dragon"]), /unknown monster/);
+});
+
+test("tougher monsters cost more lives when they get through", () => {
+  const lane = newLane({ lives: 20 });
+  spawnMonster(lane, "troll").progress = 8.95;
+  stepLane(lane, 0.1);
+  assert.strictEqual(lane.lives, 20 - MONSTERS.troll.lives);
+});
+
+// --- same results at any tick rate ---
+// the game loop runs at 10 ticks/s now, but changing that shouldn't change the balance
+
+// run with a custom tick length
+function runAt(lane, seconds, dt) {
+  const events = [];
+  for (let i = 0; i < Math.round(seconds / dt); i++) events.push(...stepLane(lane, dt));
+  return events;
+}
+
+for (const dt of [0.05, 0.1, 0.2]) {
+  test(`tick ${dt}s: arrow still fires 2/s (6 shots in 3s)`, () => {
+    const lane = newLane();
+    placeTower(lane, "arrow", 0, 1);
+    parkedMonster(lane, "troll", 0, 10000);
+    assert.strictEqual(count(runAt(lane, 3, dt), "shot"), 6);
+  });
+
+  test(`tick ${dt}s: cannon still fires 0.5/s over a long time (30 shots in 60s)`, () => {
+    const lane = newLane();
+    placeTower(lane, "cannon", 0, 1);
+    parkedMonster(lane, "troll", 0, 1e9);
+    assert.strictEqual(count(runAt(lane, 60, dt), "shot"), 30);
+  });
+
+  test(`tick ${dt}s: spawn gap stays 0.5s (10 monsters take ~4.5s)`, () => {
+    const lane = newLane({ spawnGap: 0.5 });
+    queueMonsters(lane, Array(10).fill("troll"));
+    runAt(lane, 4, dt);
+    assert.strictEqual(lane.monsters.length, 8); // not too fast
+    runAt(lane, 1, dt);
+    assert.strictEqual(lane.monsters.length, 10); // not too slow
+  });
+}
