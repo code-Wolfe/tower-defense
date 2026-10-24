@@ -47,7 +47,10 @@ function connect() {
     ws = null;
     authed = false;
 
-    // 4001 = server rejected us, 4002 = logged out, anything else = connection dropped
+    resetLobbyUI();
+
+    // 4001 = server rejected us, 4002 = logged out, 4003 = logged in somewhere else,
+    // anything else = connection dropped
     if (event.code === 4001 || event.code === 4002) {
       // our session isn't valid anymore, so go back to the login form
       sessionStorage.removeItem(TOKEN_KEY);
@@ -55,8 +58,10 @@ function connect() {
       authMsg.textContent = event.code === 4001
         ? `session ended (${event.reason}), log in again`
         : "logged out";
+    } else if (event.code === 4003) {
+      statusEl.textContent = "disconnected: you logged in from another tab or device";
     } else {
-      statusEl.textContent = "disconnected";
+      statusEl.textContent = "disconnected (refresh to reconnect)";
     }
   });
 
@@ -69,8 +74,12 @@ function connect() {
         authed = true;
         statusEl.textContent = `connected as ${msg.user.username}`;
         break;
-      case "pong":
-        log(`pong (server time ${new Date(msg.time).toLocaleTimeString()})`);
+      case "lobbies":
+      case "lobby_state":
+      case "incoming":
+      case "sent":
+      case "monster_sent":
+        handleLobbyMessage(msg); // in lobby.js
         break;
       case "chat":
         log(`${msg.from}: ${msg.text}`);
@@ -88,11 +97,8 @@ function disconnect() {
   authed = false;
   if (old) old.close();
   statusEl.textContent = "not logged in";
+  resetLobbyUI();
 }
-
-document.getElementById("ping").addEventListener("click", () => {
-  send({ type: "ping" });
-});
 
 document.getElementById("chat-form").addEventListener("submit", event => {
   event.preventDefault();

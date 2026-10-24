@@ -26,16 +26,50 @@
 
   <p>Status: <span id="status">not logged in</span></p>
 
-  <button id="ping">Send ping</button>
+  <!-- lobby browser: shown when logged in and not in a lobby -->
+  <section id="lobby-browser" hidden>
+    <h2>Lobbies</h2>
+    <form id="create-form">
+      <input id="lobby-name" placeholder="Lobby name (optional)" maxlength="30" autocomplete="off">
+      <button>Create lobby</button>
+    </form>
+    <ul id="lobby-list"></ul>
+  </section>
+
+  <!-- lobby room: shown when you're in a lobby (as a player or spectator) -->
+  <section id="lobby-room" hidden>
+    <h2 id="room-name"></h2>
+    <p id="room-status"></p>
+
+    <ol id="seat-list"></ol>
+    <p id="spectator-list"></p>
+
+    <button id="ready-btn">Ready</button>
+    <button id="start-btn">Start game</button>
+    <button id="leave-btn">Leave lobby</button>
+
+    <!-- placeholder game: just tests the ring for now -->
+    <div id="game-panel" hidden>
+      <h3>Game</h3>
+      <p id="ring-info"></p>
+      <div id="monster-buttons">
+        <button data-kind="goblin">Send goblin</button>
+        <button data-kind="orc">Send orc</button>
+        <button data-kind="troll">Send troll</button>
+      </div>
+      <ul id="game-log"></ul>
+    </div>
+  </section>
+
+  <h2>Chat</h2>
   <form id="chat-form">
     <input id="chat-input" placeholder="Say something" autocomplete="off">
     <button>Send chat</button>
   </form>
-
-  <h2>Messages</h2>
   <ul id="log"></ul>
 
   <script src="client.js"></script>
+  <script src="lobby.js"></script>
   <script src="auth.js"></script>
 </body>
 </html>
