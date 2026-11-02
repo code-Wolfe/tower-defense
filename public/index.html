@@ -54,24 +54,11 @@
       <p id="ring-info"></p>
       <p id="game-stats"></p>
 
-      <pre id="lane-view"></pre>
-      <p>A = arrow, C = cannon, g = goblin, o = orc, T = troll. x goes left to right from 0, y goes top to bottom from 0.</p>
+      <div id="tower-picker"></div>
+      <canvas id="lane-canvas" style="display: block; width: 100%; max-width: 360px; image-rendering: pixelated; cursor: crosshair;"></canvas>
+      <p id="build-hint">pick a tower (or press 1 / 2), then click a green tile. Esc or right click to stop</p>
 
-      <form id="build-form">
-        <select id="build-type">
-          <option value="arrow">arrow (50)</option>
-          <option value="cannon">cannon (100)</option>
-        </select>
-        x <input id="build-x" type="number" min="0" style="width: 4em">
-        y <input id="build-y" type="number" min="0" style="width: 4em">
-        <button>Build</button>
-      </form>
-
-      <div id="monster-buttons">
-        <button data-kind="goblin">Send goblin (10g, +1 income)</button>
-        <button data-kind="orc">Send orc (25g, +3 income)</button>
-        <button data-kind="troll">Send troll (60g, +8 income)</button>
-      </div>
+      <div id="monster-buttons"></div>
 
       <h4>Players</h4>
       <ul id="scoreboard"></ul>
@@ -89,6 +76,7 @@
   <ul id="log"></ul>
 
   <script src="client.js"></script>
+  <script src="game-view.js"></script>
   <script src="lobby.js"></script>
   <script src="auth.js"></script>
 </body>

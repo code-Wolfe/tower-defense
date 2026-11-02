@@ -4,6 +4,8 @@
 const { createGame, buildTower, sendMonster, stepGame } = require("./game/game");
 const { laneSnapshot, towersOf, gameSummary } = require("./game/snapshot");
 const { GameError } = require("./game/lane");
+const { TOWERS } = require("./game/towers");
+const { MONSTERS } = require("./game/monsters");
 
 const TICK_MS = 100;
 const DT = TICK_MS / 1000;
@@ -209,6 +211,9 @@ function createGameRunner({ lobbies, sendToUser, onLobbyChanged }) {
       type: "game_started",
       map: run.game.map.rows,
       roundSeconds: run.game.settings.roundSeconds,
+      // stats so the page can show prices + ranges (the server still checks everything)
+      towerTypes: TOWERS,
+      monsterTypes: MONSTERS,
       ...gameSummary(run.game),
     });
 

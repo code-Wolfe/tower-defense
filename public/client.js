@@ -88,6 +88,7 @@ function connect() {
         break;
       case "error":
         log(`error: ${msg.error}`);
+        if (game) setHint(msg.error); // in lobby.js, shows under the lane during a game
         break;
     }
   });

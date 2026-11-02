@@ -11,7 +11,18 @@ let me = null;           // our part of lobby_state (userId, sendsTo, receivesFr
 let game = null;         // { map, summary, lane, towers } while a game is going
 let lastResult = "";     // "alice won after 6 rounds", shown after the game ends
 
-const LETTERS = { goblin: "g", orc: "o", troll: "T", arrow: "A", cannon: "C" };
+// the canvas that draws the lane (game-view.js)
+const laneView = createLaneView(document.getElementById("lane-canvas"), {
+  onBuild(type, x, y, whyNot) {
+    // the view already knows if it's obviously not allowed, no need to ask the server
+    if (whyNot) return setHint(whyNot);
+    send({ type: "build_tower", tower: type, x, y });
+  },
+});
+
+function setHint(text) {
+  document.getElementById("build-hint").textContent = text;
+}
 
 // makes an element with text, so we never put user text in as html
 function el(tag, text) {
@@ -49,7 +60,9 @@ function handleLobbyMessage(msg) {
       renderRoom();
       break;
     case "game_started":
-      game = { map: msg.map, summary: msg, lane: null, towers: {} };
+      game = { map: msg.map, summary: msg, lane: null, towerTypes: msg.towerTypes, monsterTypes: msg.monsterTypes };
+      laneView.setMap(msg.map, msg.towerTypes);
+      buildButtons();
       lastResult = "";
       gameLog.replaceChildren();
       gameLogLine(`game started, first wave in ${msg.roundSeconds}s. build some towers!`);
@@ -57,7 +70,8 @@ function handleLobbyMessage(msg) {
       break;
     case "game_state":
       if (!game) return;
-      if (msg.towers) game.towers[msg.userId] = msg.towers; // only sent when they change
+      if (game.lane && game.lane.userId !== msg.userId) laneView.resetLane(); // switched lanes
+      laneView.setState(msg);
       game.lane = msg;
       renderGame();
       break;
@@ -67,7 +81,9 @@ function handleLobbyMessage(msg) {
       renderGame();
       break;
     case "game_events":
-      if (game) for (const e of msg.events) logEvent(e);
+      if (!game) return;
+      laneView.addEvents(msg.events);
+      for (const e of msg.events) logEvent(e);
       break;
     case "game_over":
       lastResult = msg.winner
@@ -159,9 +175,11 @@ function renderRoom() {
   // game panel
   gamePanel.hidden = !playing;
   const ringInfo = document.getElementById("ring-info");
-  const playingNow = myPlayer && myPlayer.alive;
+  const playingNow = !!(myPlayer && myPlayer.alive);
   document.getElementById("monster-buttons").hidden = !playingNow;
-  document.getElementById("build-form").hidden = !playingNow;
+  document.getElementById("tower-picker").hidden = !playingNow;
+  document.getElementById("build-hint").hidden = !playingNow;
+  laneView.setCanBuild(playingNow);
 
   if (!myPlayer) {
     ringInfo.textContent = "you're spectating, pick a lane to watch under Players";
@@ -189,20 +207,6 @@ function renderGame() {
       `gold ${lane.gold} (+${lane.income}/round)  lives ${lane.lives}  ` +
       `monsters ${lane.monsters.length} (+${lane.queued} waiting)` +
       (lane.outgoing ? `  |  sending ${lane.outgoing} next round` : "");
-  }
-
-  // the lane as text, like the terminal watcher. path is spaces
-  if (lane) {
-    const grid = game.map.map(row => [...row].map(ch => (ch === "+" ? " " : ch)));
-    for (const t of game.towers[lane.userId] || []) grid[t.y][t.x] = LETTERS[t.type];
-    for (const m of lane.monsters) {
-      const row = grid[Math.round(m.y)];
-      if (row) row[Math.round(m.x)] = LETTERS[m.kind];
-    }
-    // column numbers on top + row numbers on the side so you know what x/y to type
-    const header = "   " + game.map[0].split("").map((_, x) => x % 10).join(" ");
-    const lines = grid.map((row, y) => String(y).padStart(2) + " " + row.join(" "));
-    document.getElementById("lane-view").textContent = [header, ...lines].join("\n");
   }
 
   // scoreboard, with watch buttons if you're not playing
@@ -248,16 +252,48 @@ document.getElementById("leave-btn").addEventListener("click", () => {
   send({ type: "lobby_leave" });
 });
 
-for (const b of document.querySelectorAll("#monster-buttons button")) {
-  b.addEventListener("click", () => send({ type: "send_monster", kind: b.dataset.kind }));
+// tower picker + send buttons, made from the stats the server sent
+function buildButtons() {
+  const picker = document.getElementById("tower-picker");
+  picker.replaceChildren();
+  Object.entries(game.towerTypes).forEach(([type, t], i) => {
+    const b = button(`${i + 1}. ${type} (${t.cost}g)`, () => pickTower(type));
+    b.dataset.type = type;
+    b.title = `range ${t.range}, ${t.damage} damage, ${t.fireRate} shots/s`;
+    picker.append(b);
+  });
+
+  const sends = document.getElementById("monster-buttons");
+  sends.replaceChildren();
+  for (const [kind, m] of Object.entries(game.monsterTypes)) {
+    const b = button(`Send ${kind} (${m.sendCost}g, +${m.income} income)`, () => send({ type: "send_monster", kind }));
+    b.title = `${m.hp} hp, speed ${m.speed}, costs them ${m.lives} lives if it gets through`;
+    sends.append(b);
+  }
+  pickTower(null);
 }
 
-document.getElementById("build-form").addEventListener("submit", event => {
-  event.preventDefault();
-  send({
-    type: "build_tower",
-    tower: document.getElementById("build-type").value,
-    x: Number(document.getElementById("build-x").value),
-    y: Number(document.getElementById("build-y").value),
-  });
+// highlight the picked tower button
+function pickTower(type) {
+  laneView.select(type);
+  const picked = laneView.selected();
+  for (const b of document.querySelectorAll("#tower-picker button")) {
+    b.style.fontWeight = b.dataset.type === picked ? "bold" : "";
+    b.style.outline = b.dataset.type === picked ? "2px solid #3a6ea5" : "";
+  }
+  setHint(picked
+    ? `placing ${picked}: click a green tile. Esc or right click to stop`
+    : "pick a tower (or press 1 / 2), then click a green tile. Esc or right click to stop");
+}
+
+// keyboard: 1/2/... picks a tower, Esc stops placing (not while typing in a box)
+document.addEventListener("keydown", event => {
+  if (!game || event.target.tagName === "INPUT") return;
+  const types = Object.keys(game.towerTypes);
+  const n = Number(event.key);
+  if (n >= 1 && n <= types.length) pickTower(types[n - 1]);
+  if (event.key === "Escape") pickTower(null);
 });
+
+// right click on the canvas cancels too, keep the buttons in sync
+document.getElementById("lane-canvas").addEventListener("contextmenu", () => setTimeout(() => pickTower(laneView.selected()), 0));
