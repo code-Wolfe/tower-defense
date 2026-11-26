@@ -4,11 +4,18 @@ const bcrypt = require("bcrypt");
 const db = require("../db");
 const { createSession, deleteSession, requireAuth } = require("../sessions");
 const { closeSocketsForToken } = require("../websocket");
+const { createRateLimiter } = require("../rateLimit");
 
 const router = express.Router();
 
 // how many rounds bcrypt does, higher = slower = harder to brute force
 const SALT_ROUNDS = 10;
+
+// slow down password guessing. only FAILED logins count
+const FIFTEEN_MIN = 15 * 60 * 1000;
+const perAccount = createRateLimiter({ max: 5, windowMs: FIFTEEN_MIN });  // same ip + same username
+// generous because a whole class on campus wifi can share one ip
+const perIp = createRateLimiter({ max: 50, windowMs: FIFTEEN_MIN });      // same ip, any usernames
 
 // letters, numbers, underscore, 3-20 chars
 const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
@@ -60,6 +67,15 @@ router.post("/login", async (req, res) => {
     return res.status(400).json({ error: "username and password are required" });
   }
 
+  // too many wrong passwords lately? make them wait
+  const accountKey = `${req.ip}|${username}`;
+  const limit = [perAccount.check(accountKey), perIp.check(req.ip)].find(l => l.blocked);
+  if (limit) {
+    const minutes = Math.ceil(limit.retryAfterMs / 60000);
+    res.set("Retry-After", String(Math.ceil(limit.retryAfterMs / 1000)));
+    return res.status(429).json({ error: `too many failed logins, try again in ${minutes} minute${minutes === 1 ? "" : "s"}` });
+  }
+
   try {
     const result = await db.query(
       "SELECT id, username, password_hash FROM users WHERE username = $1",
@@ -69,9 +85,12 @@ router.post("/login", async (req, res) => {
 
     // same error for wrong name and wrong password so you can't guess which names exist
     if (!user || !(await bcrypt.compare(password, user.password_hash))) {
+      perAccount.fail(accountKey);
+      perIp.fail(req.ip);
       return res.status(401).json({ error: "wrong username or password" });
     }
 
+    perAccount.reset(accountKey);
     const token = await createSession(user.id);
     res.json({ token, user: { id: user.id, username: user.username } });
   } catch (err) {

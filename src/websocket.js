@@ -8,6 +8,10 @@ const { GameError } = require("./game/lane");
 // how long a new socket has to send its auth message
 const AUTH_TIMEOUT_MS = 5000;
 
+// heartbeat: ping everyone this often, drop anyone who didn't answer the last ping
+// (dead laptop, wifi gone). also keeps idle connections alive behind proxies
+const HEARTBEAT_MS = Number(process.env.HEARTBEAT_SECONDS || 30) * 1000;
+
 // close codes 4000-4999 are free for apps to use
 const CLOSE_UNAUTHORIZED = 4001;
 const CLOSE_LOGGED_OUT = 4002;
@@ -31,9 +35,24 @@ function setupWebSocket(server) {
   // maxPayload = biggest message we accept, so nobody can send something huge
   wss = new WebSocket.Server({ server, maxPayload: 4 * 1024 });
 
+  const heartbeat = setInterval(() => {
+    for (const ws of wss.clients) {
+      if (!ws.isAlive) {
+        console.log(`HEARTBEAT socket ${ws.id} didn't answer, dropping it`);
+        ws.terminate(); // triggers the normal close handler (leaves lobby etc)
+        continue;
+      }
+      ws.isAlive = false;
+      ws.ping(); // browsers answer pings automatically
+    }
+  }, HEARTBEAT_MS);
+  wss.on("close", () => clearInterval(heartbeat));
+
   wss.on("connection", (ws, req) => {
     ws.id = nextId++;
     ws.user = null; // set once they send a valid auth message
+    ws.isAlive = true;
+    ws.on("pong", () => { ws.isAlive = true; });
     console.log(`CONNECT socket ${ws.id} from ${req.socket.remoteAddress}`);
 
     // kick them if they don't auth in time

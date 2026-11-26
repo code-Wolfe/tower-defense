@@ -10,6 +10,11 @@ const PORT = process.env.PORT || 3000;
 
 const app = express();
 
+// NOTE for deploying behind nginx: every request would look like it comes from
+// nginx, so login rate limiting would lump everyone together. turn this on there
+// so req.ip is the real player's ip:
+// app.set("trust proxy", 1);
+
 // serves the frontend files in public/
 app.use(express.static(path.join(__dirname, "..", "public")));
 
