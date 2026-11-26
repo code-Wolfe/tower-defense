@@ -77,3 +77,25 @@ test("own lane is much smaller than sending every lane", () => {
   const all = JSON.stringify(game.players.map(p => laneSnapshot(game, p.userId))).length;
   assert.ok(own * 10 < all, `own ${own} vs all ${all}`);
 });
+
+// --- mini-lanes ---
+const { compactLane } = require("../src/game/snapshot");
+
+test("compact lane is just kind + position for each monster", () => {
+  const game = gameWithMonsters();
+  const mini = compactLane(game, 1);
+  assert.strictEqual(mini.userId, 1);
+  assert.strictEqual(mini.monsters.length, game.lanes.get(1).lane.monsters.length);
+  const [kind, x, y] = mini.monsters[0];
+  assert.strictEqual(typeof kind, "string");
+  assert.strictEqual(x, Math.round(x * 10) / 10);
+  assert.strictEqual(y, Math.round(y * 10) / 10);
+});
+
+test("compact lane is well under half the size of the full lane", () => {
+  const game = createGame(players(16), { roundSeconds: 1 });
+  for (let i = 0; i < 40; i++) stepGame(game, 0.1);
+  const mini = JSON.stringify(compactLane(game, 1)).length;
+  const full = JSON.stringify(laneSnapshot(game, 1)).length;
+  assert.ok(mini < full * 0.4, `mini ${mini} vs full ${full}`);
+});

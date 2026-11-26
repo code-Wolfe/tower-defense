@@ -108,6 +108,14 @@ async function main() {
   check("alice only ever gets her own lane in detail",
     alice.all.filter(m => m.type === "game_state").every(m => m.userId === a.id));
 
+  const minis = await waitFor(alice, m => m.type === "game_lanes" && m.lanes.length > 0);
+  const miniIds = minis.lanes.map(l => l.userId).sort();
+  check("alice gets mini-lanes for bob + carol (not her own)",
+    JSON.stringify(miniIds) === JSON.stringify([b.id, c.id].sort()), JSON.stringify(miniIds));
+  check("bob's mini-lane of alice shows her towers",
+    bob.all.some(m => m.type === "game_lanes" &&
+      m.lanes.some(l => l.userId === a.id && l.towers && l.towers.length >= 1)));
+
   const summary = await waitFor(alice, m => m.type === "game_summary");
   check("summary has all 3 players and the ring", summary.players.length === 3 &&
     summary.players.find(p => p.userId === a.id).sendsTo === b.id);

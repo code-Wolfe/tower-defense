@@ -23,6 +23,20 @@ function laneSnapshot(game, userId) {
   };
 }
 
+// tiny version of a lane for the mini-lanes (other players' lanes while you play)
+// just what's needed to draw it small: kind + position, 1 decimal is plenty
+const r1 = n => Math.round(n * 10) / 10;
+function compactLane(game, userId) {
+  const { lane } = game.lanes.get(userId);
+  return {
+    userId,
+    monsters: lane.monsters.map(m => {
+      const { x, y } = lane.movement.positionOf(m);
+      return [m.kind, r1(x), r1(y)];
+    }),
+  };
+}
+
 // towers only change when someone builds, so these get sent only when they change
 function towersOf(game, userId) {
   return game.lanes.get(userId).lane.towers.map(({ id, type, x, y }) => ({ id, type, x, y }));
@@ -51,4 +65,4 @@ function gameSummary(game) {
   };
 }
 
-module.exports = { laneSnapshot, towersOf, gameSummary };
+module.exports = { laneSnapshot, compactLane, towersOf, gameSummary };

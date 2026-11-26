@@ -2,7 +2,7 @@
 // decides who gets what message. players get their own lane in detail,
 // everyone gets a summary, spectators (and knocked out players) pick a lane to watch
 const { createGame, buildTower, sendMonster, stepGame } = require("./game/game");
-const { laneSnapshot, towersOf, gameSummary } = require("./game/snapshot");
+const { laneSnapshot, compactLane, towersOf, gameSummary } = require("./game/snapshot");
 const { GameError } = require("./game/lane");
 const { TOWERS } = require("./game/towers");
 const { MONSTERS } = require("./game/monsters");
@@ -11,6 +11,7 @@ const TICK_MS = 100;
 const DT = TICK_MS / 1000;
 const STATE_EVERY = 2;    // lane details every 2 ticks = 5 times a second
 const SUMMARY_EVERY = 10; // scoreboard once a second (and right away on big events)
+const MINI_EVERY = 5;     // everyone else's lanes (small version) twice a second
 
 // events about one lane only go to whoever's looking at that lane
 const LANE_EVENTS = ["shot", "kill", "leak"];
@@ -101,6 +102,8 @@ function createGameRunner({ lobbies, sendToUser, onLobbyChanged }) {
         for (const p of run.game.players) if (!p.left) sendLaneState(run, p.userId);
       }
 
+      if (run.ticks % MINI_EVERY === 0) sendMiniLanes(run);
+
       const bigEvent = events.some(e => ["round", "delivered", "eliminated"].includes(e.type));
       if (bigEvent || run.ticks % SUMMARY_EVERY === 0) sendSummary(run);
 
@@ -177,6 +180,30 @@ function createGameRunner({ lobbies, sendToUser, onLobbyChanged }) {
     }
   }
 
+  // the small version of every OTHER lane, so it doesn't feel single player
+  function sendMiniLanes(run) {
+    const lanes = run.game.players.filter(p => !p.left).map(p => ({
+      ...compactLane(run.game, p.userId),
+      version: run.towerVersion.get(p.userId) || 0,
+    }));
+
+    for (const to of lobbies.membersOf(run.lobby)) {
+      const playing = !isViewer(run, to);
+      const msg = { type: "game_lanes", lanes: [] };
+      for (const { version, ...lane } of lanes) {
+        if (playing && lane.userId === to) continue; // you already have your own in detail
+        const entry = { ...lane };
+        const key = `mini:${to}:${lane.userId}`;
+        if (run.towersSent.get(key) !== version) {
+          entry.towers = towersOf(run.game, lane.userId).map(({ type, x, y }) => ({ type, x, y }));
+          run.towersSent.set(key, version);
+        }
+        msg.lanes.push(entry);
+      }
+      sendToUser(to, msg);
+    }
+  }
+
   function sendSummary(run) {
     const msg = { type: "game_summary", ...gameSummary(run.game) };
     for (const userId of lobbies.membersOf(run.lobby)) sendToUser(userId, msg);
@@ -203,7 +230,7 @@ function createGameRunner({ lobbies, sendToUser, onLobbyChanged }) {
   function sendIntro(run, userId) {
     // they might not have the towers anymore (new socket), so resend them
     for (const key of run.towersSent.keys()) {
-      if (key.startsWith(`${userId}:`)) run.towersSent.delete(key);
+      if (key.startsWith(`${userId}:`) || key.startsWith(`mini:${userId}:`)) run.towersSent.delete(key);
     }
     if (isViewer(run, userId) && !run.watching.has(userId)) run.watching.set(userId, firstAlive(run));
 
