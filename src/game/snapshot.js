@@ -32,7 +32,7 @@ function compactLane(game, userId) {
     userId,
     monsters: lane.monsters.map(m => {
       const { x, y } = lane.movement.positionOf(m);
-      return [m.kind, r1(x), r1(y)];
+      return [m.id, m.kind, r1(x), r1(y)]; // id so the page can glide it between updates
     }),
   };
 }

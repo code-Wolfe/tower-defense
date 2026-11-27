@@ -81,12 +81,13 @@ test("own lane is much smaller than sending every lane", () => {
 // --- mini-lanes ---
 const { compactLane } = require("../src/game/snapshot");
 
-test("compact lane is just kind + position for each monster", () => {
+test("compact lane is just id + kind + position for each monster", () => {
   const game = gameWithMonsters();
   const mini = compactLane(game, 1);
   assert.strictEqual(mini.userId, 1);
   assert.strictEqual(mini.monsters.length, game.lanes.get(1).lane.monsters.length);
-  const [kind, x, y] = mini.monsters[0];
+  const [id, kind, x, y] = mini.monsters[0];
+  assert.strictEqual(typeof id, "number");
   assert.strictEqual(typeof kind, "string");
   assert.strictEqual(x, Math.round(x * 10) / 10);
   assert.strictEqual(y, Math.round(y * 10) / 10);

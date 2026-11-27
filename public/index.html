@@ -4,76 +4,152 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Tower Defense</title>
+  <!-- fonts (falls back to the system font if there's no internet) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;800&family=Figtree:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <h1>Tower Defense</h1>
-
-  <!-- shown when logged out -->
-  <form id="auth-form" hidden>
-    <input id="username" placeholder="Username" autocomplete="username">
-    <input id="password" type="password" placeholder="Password" autocomplete="current-password">
-    <button id="login-btn">Log in</button>
-    <button id="register-btn" type="button">Register</button>
-  </form>
-
-  <!-- shown when logged in -->
-  <div id="user-box" hidden>
-    Logged in as <strong id="current-user"></strong>
-    <button id="logout-btn">Log out</button>
-  </div>
-
-  <p id="auth-msg"></p>
-
-  <p>Status: <span id="status">not logged in</span></p>
-
-  <!-- lobby browser: shown when logged in and not in a lobby -->
-  <section id="lobby-browser" hidden>
-    <h2>Lobbies</h2>
-    <form id="create-form">
-      <input id="lobby-name" placeholder="Lobby name (optional)" maxlength="30" autocomplete="off">
-      <button>Create lobby</button>
-    </form>
-    <ul id="lobby-list"></ul>
-  </section>
-
-  <!-- lobby room: shown when you're in a lobby (as a player or spectator) -->
-  <section id="lobby-room" hidden>
-    <h2 id="room-name"></h2>
-    <p id="room-status"></p>
-
-    <ol id="seat-list"></ol>
-    <p id="spectator-list"></p>
-
-    <button id="ready-btn">Ready</button>
-    <button id="start-btn">Start game</button>
-    <button id="leave-btn">Leave lobby</button>
-
-    <!-- the game (text version for now, gets drawn properly later) -->
-    <div id="game-panel" hidden>
-      <h3>Game</h3>
-      <p id="ring-info"></p>
-      <p id="game-stats"></p>
-
-      <div id="tower-picker"></div>
-      <canvas id="lane-canvas" style="display: block; width: 100%; max-width: 360px; image-rendering: pixelated; cursor: crosshair;"></canvas>
-      <p id="build-hint">pick a tower (or press 1 / 2), then click a green tile. Esc or right click to stop</p>
-
-      <div id="monster-buttons"></div>
-
-      <h4>Players</h4>
-      <ul id="scoreboard"></ul>
-
-      <h4>What's happening</h4>
-      <ul id="game-log"></ul>
+  <header class="topbar">
+    <div class="logo">tower<span>/</span>defense</div>
+    <span id="status" class="status">not logged in</span>
+    <div class="spacer"></div>
+    <div id="user-box" class="user-box" hidden>
+      <span id="current-user"></span>
+      <button id="logout-btn" class="ghost">Log out</button>
     </div>
-  </section>
+  </header>
 
-  <h2>Chat</h2>
-  <form id="chat-form">
-    <input id="chat-input" placeholder="Say something" autocomplete="off">
-    <button>Send chat</button>
-  </form>
-  <ul id="log"></ul>
+  <main>
+    <!-- login screen -->
+    <form id="auth-form" class="card auth-card" hidden>
+      <h2>Hold the line.</h2>
+      <p class="muted">Log in or make an account to play.</p>
+      <div class="stack">
+        <input id="username" placeholder="Username" autocomplete="username">
+        <input id="password" type="password" placeholder="Password" autocomplete="current-password">
+        <div class="row">
+          <button id="login-btn" class="primary big">Log in</button>
+          <button id="register-btn" type="button">Register</button>
+        </div>
+      </div>
+      <p id="auth-msg" class="message"></p>
+    </form>
+
+    <!-- shown if the connection drops while logged in -->
+    <div id="screen-offline" class="card narrow" hidden>
+      <h2>Connection lost</h2>
+      <p id="offline-reason" class="muted"></p>
+      <button class="primary" onclick="location.reload()">Reconnect</button>
+    </div>
+
+    <!-- lobby browser -->
+    <section id="lobby-browser" class="narrow stack" hidden>
+      <div class="card">
+        <h2>Start a lobby</h2>
+        <form id="create-form" class="row">
+          <input id="lobby-name" placeholder="Lobby name (optional)" maxlength="30" autocomplete="off">
+          <button class="primary">Create</button>
+        </form>
+      </div>
+      <div class="card">
+        <h3>Open lobbies</h3>
+        <ul id="lobby-list" class="lobby-list"></ul>
+      </div>
+    </section>
+
+    <!-- lobby room (waiting for the game to start) -->
+    <section id="lobby-room" class="stack" hidden>
+      <div class="card stack">
+        <div class="room-head">
+          <h2 id="room-name"></h2>
+          <span id="room-status" class="chip"></span>
+        </div>
+        <p id="last-result" class="banner" hidden></p>
+        <p id="ring-preview" class="muted"></p>
+        <ul id="seat-list" class="seats"></ul>
+        <p id="spectator-list" class="muted small"></p>
+        <div class="row">
+          <button id="ready-btn" class="go big">Ready</button>
+          <button id="start-btn" class="primary big">Start game</button>
+          <div style="flex: 1"></div>
+          <button id="leave-btn" class="ghost">Leave lobby</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- the game -->
+    <section id="game-panel" hidden>
+      <div id="minis-section">
+        <div class="row" style="margin-bottom: 0.9rem">
+          <h4 style="margin: 0">Everyone else</h4>
+          <span id="minis-hint" class="muted small"></span>
+        </div>
+        <div id="mini-lanes" class="minis"></div>
+      </div>
+
+      <div class="hud">
+        <div class="stat"><div class="label">Round</div><div id="hud-round" class="value">0</div></div>
+        <div class="stat grow">
+          <div class="label">Next round in <span id="hud-clock">0</span>s</div>
+          <div class="timer"><div id="hud-timer"></div></div>
+        </div>
+        <div class="stat gold"><div class="label">Gold <span id="hud-income"></span></div><div id="hud-gold" class="value">0</div></div>
+        <div class="stat lives"><div class="label">Lives</div><div id="hud-lives" class="value">0</div></div>
+        <div class="stat"><div class="label">On lane</div><div id="hud-monsters" class="value">0</div></div>
+      </div>
+
+      <div class="game-grid">
+        <div class="card lane-wrap">
+          <div class="lane-title">
+            <h3 id="lane-title">Your lane</h3>
+            <span id="ring-info" class="muted small"></span>
+          </div>
+          <canvas id="lane-canvas"></canvas>
+          <p id="build-hint" class="hint"></p>
+        </div>
+
+        <div class="side">
+          <div id="build-card" class="card">
+            <h4>Build</h4>
+            <div id="tower-picker" class="picks"></div>
+          </div>
+          <div id="send-card" class="card">
+            <h4>Send <span id="send-target" class="muted small"></span></h4>
+            <div id="monster-buttons" class="picks"></div>
+          </div>
+          <div class="card">
+            <div class="row" style="justify-content: space-between">
+              <h4 style="margin: 0">What's happening</h4>
+              <button id="game-leave-btn" class="ghost small">Leave game</button>
+            </div>
+            <ul id="game-log" class="log"></ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- chat (shown once you're logged in) -->
+    <section id="chat-card" class="card" style="margin-top: 1.25rem" hidden>
+      <h4>Chat</h4>
+      <form id="chat-form" class="row">
+        <input id="chat-input" placeholder="Say something" autocomplete="off" maxlength="200">
+        <button>Send</button>
+      </form>
+      <ul id="log" class="log" style="margin-top: 0.6rem"></ul>
+    </section>
+  </main>
+
+  <!-- game over popup -->
+  <div id="game-over" class="overlay" hidden>
+    <div class="card stack">
+      <p class="muted">Game over</p>
+      <div id="go-winner" class="winner"></div>
+      <p id="go-detail"></p>
+      <button id="go-close" class="primary big">Back to lobby</button>
+    </div>
+  </div>
 
   <script src="client.js"></script>
   <script src="game-view.js"></script>

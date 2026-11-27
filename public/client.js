@@ -46,6 +46,7 @@ function connect() {
 
     ws = null;
     authed = false;
+    statusEl.classList.remove("online");
 
     resetLobbyUI();
 
@@ -59,9 +60,11 @@ function connect() {
         ? `session ended (${event.reason}), log in again`
         : "logged out";
     } else if (event.code === 4003) {
-      statusEl.textContent = "disconnected: you logged in from another tab or device";
+      statusEl.textContent = "disconnected";
+      showOffline("You logged in from another tab or device."); // in lobby.js
     } else {
-      statusEl.textContent = "disconnected (refresh to reconnect)";
+      statusEl.textContent = "disconnected";
+      showOffline("The connection to the server dropped.");
     }
   });
 
@@ -72,12 +75,14 @@ function connect() {
     switch (msg.type) {
       case "auth_ok":
         authed = true;
-        statusEl.textContent = `connected as ${msg.user.username}`;
+        statusEl.textContent = "online";
+        statusEl.classList.add("online");
         break;
       case "lobbies":
       case "lobby_state":
       case "game_started":
       case "game_state":
+      case "game_lanes":
       case "game_summary":
       case "game_events":
       case "game_over":
