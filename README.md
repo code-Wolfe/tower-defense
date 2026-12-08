@@ -16,6 +16,48 @@ npm run dev
 
 Then open http://localhost:3000.
 
+## Hosting
+
+It's one Node server plus a Postgres database. No build step and no other services.
+
+**Needs:** Node 22.9+ and PostgreSQL.
+
+```bash
+git clone <this repo>
+cd <repo>
+npm install
+DATABASE_URL=postgres://user:pass@host/dbname npm start
+```
+
+The server creates its tables on startup, so you don't need to run `db:init` first. Settings can go in a `.env` file (see `.env.example`) or be set as environment variables:
+
+| Setting | Needed? | What it does |
+|---|---|---|
+| `DATABASE_URL` | yes | Postgres connection string |
+| `PORT` | no | port to listen on (default 3000) |
+| `TRUST_PROXY=1` | if behind nginx or a hosting platform | uses the real player IPs for login rate limiting |
+| `DATABASE_SSL=1` | if the database requires SSL | encrypted database connection |
+
+**Behind nginx:** the game uses WebSockets on the same port as the page, so the proxy has to pass the upgrade through:
+
+```nginx
+location / {
+    proxy_pass http://localhost:3000;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_read_timeout 300s;
+}
+```
+
+Over HTTPS, the page automatically connects with `wss://`.
+
+**Notes:**
+- Lobbies and games are kept in memory, so run a single instance, and restarting the server ends any games in progress.
+- To check it's up: `GET /api/health` returns `{"ok":true,"db":true}`.
+
 ---
 
 # Assignment Info

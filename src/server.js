@@ -4,16 +4,17 @@ const http = require("http");
 const express = require("express");
 const { setupWebSocket } = require("./websocket");
 const db = require("./db");
+const { applySchema } = require("./db/init");
 const authRoutes = require("./routes/auth");
 
 const PORT = process.env.PORT || 3000;
 
 const app = express();
 
-// NOTE for deploying behind nginx: every request would look like it comes from
-// nginx, so login rate limiting would lump everyone together. turn this on there
-// so req.ip is the real player's ip:
-// app.set("trust proxy", 1);
+// TRUST_PROXY=1 when it's hosted behind nginx (or a hosting platform). otherwise
+// every request looks like it comes from the proxy and the login rate limiting
+// would lump all the players together
+if (process.env.TRUST_PROXY === "1") app.set("trust proxy", 1);
 
 // serves the frontend files in public/
 app.use(express.static(path.join(__dirname, "..", "public")));
@@ -45,6 +46,15 @@ app.use((err, req, res, next) => {
 const server = http.createServer(app);
 setupWebSocket(server);
 
-server.listen(PORT, () => {
-  console.log(`Server listening on http://localhost:${PORT}`);
-});
+// make sure the tables exist, then start listening
+applySchema()
+  .then(() => {
+    server.listen(PORT, () => {
+      console.log(`Server listening on http://localhost:${PORT}`);
+    });
+  })
+  .catch(err => {
+    console.error("Couldn't set up the database:", err.message || err.code);
+    console.error("Check DATABASE_URL (and DATABASE_SSL=1 if your host needs it)");
+    process.exit(1);
+  });
