@@ -207,9 +207,11 @@ function handleMessage(ws, msg) {
 
 // chat only goes to people in your lobby, or everyone in the lobby browser
 function chat(user, text) {
+  text = String(text ?? "").trim().slice(0, 200);
+  if (!text) return; // ignore empty messages
   const lobby = lobbies.lobbyOf(user.id);
   const to = lobby ? lobbies.membersOf(lobby) : usersNotInLobby();
-  const msg = { type: "chat", from: user.username, text: String(text).slice(0, 200) };
+  const msg = { type: "chat", from: user.username, text };
   for (const userId of to) sendToUser(userId, msg);
 }
 

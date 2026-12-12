@@ -44,7 +44,7 @@ async function submitAuth(path) {
   });
 
   if (!ok) {
-    authMsg.textContent = `error: ${data.error}`;
+    authMsg.textContent = data.error;
     return;
   }
 

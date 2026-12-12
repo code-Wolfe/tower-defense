@@ -121,8 +121,10 @@ function createLaneView(canvas, { onBuild = () => {}, mini = false } = {}) {
   }
 
   if (!mini) {
-    canvas.addEventListener("mousemove", event => { hover = tileFromEvent(event); });
-    canvas.addEventListener("mouseleave", () => { hover = null; });
+    // pointer events = mouse, touch and pens
+    canvas.addEventListener("pointermove", event => { hover = tileFromEvent(event); });
+    canvas.addEventListener("pointerdown", event => { hover = tileFromEvent(event); });
+    canvas.addEventListener("pointerleave", () => { hover = null; });
 
     canvas.addEventListener("click", event => {
       if (!selected || !canBuild) return;
@@ -150,7 +152,9 @@ function createLaneView(canvas, { onBuild = () => {}, mini = false } = {}) {
 
   function roundRect(x, y, w, h, r) {
     ctx.beginPath();
-    ctx.roundRect(x, y, w, h, r);
+    // older browsers (like older iphones) don't have roundRect, square corners are fine there
+    if (ctx.roundRect) ctx.roundRect(x, y, w, h, r);
+    else ctx.rect(x, y, w, h);
   }
 
   function drawTiles() {

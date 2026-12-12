@@ -1,4 +1,4 @@
-// tower stats. placeholder numbers, tweak these to balance the game
+// tower stats. tweak these to balance the game
 // range = tiles, damage = per shot, fireRate = shots per second
 
 const TOWERS = {

@@ -1,4 +1,4 @@
-// monster stats. placeholder numbers, tweak these to balance the game
+// monster stats. tweak these to balance the game
 // hp = health, speed = tiles per second, bounty = gold you get for killing it
 // lives = how many lives you lose if it gets through
 // sendCost = gold to send one to the next player, income = how much your income

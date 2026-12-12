@@ -1,4 +1,4 @@
-// game settings. placeholder numbers, tweak these to balance the game
+// game settings. tweak these to balance the game
 
 const SETTINGS = {
   roundSeconds: 30,   // every round: income gets paid + the next wave spawns
